@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>代码生成系统</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div id="app">
+        <header>
+            <h1>🤖 代码生成系统 v1.0</h1>
+        </header>
+        
+        <main>
+            <!-- 项目列表 -->
+            <section class="card" v-if="currentView === 'projects'">
+                <div class="card-header">
+                    <h2>项目列表</h2>
+                    <button @click="showCreateProject = true" class="btn-primary">+ 新建项目</button>
+                </div>
+                
+                <div class="project-list">
+                    <div v-for="project in projects" :key="project.id" class="project-item" @click="selectProject(project)">
+                        <h3>{{ project.name }}</h3>
+                        <p>{{ project.description || '暂无描述' }}</p>
+                        <span class="time">{{ project.created_at }}</span>
+                    </div>
+                    <div v-if="projects.length === 0" class="empty">暂无项目，点击新建一个</div>
+                </div>
+            </section>
+            
+            <!-- 项目详情 -->
+            <section class="card" v-if="currentView === 'project-detail'">
+                <div class="card-header">
+                    <h2>{{ selectedProject.name }}</h2>
+                    <button @click="currentView = 'projects'" class="btn-secondary">← 返回</button>
+                </div>
+                
+                <div class="tabs">
+                    <button :class="{active: activeTab === 'templates'}" @click="activeTab = 'templates'">模板管理</button>
+                    <button :class="{active: activeTab === 'requirements'}" @click="activeTab = 'requirements'">需求文档</button>
+                    <button :class="{active: activeTab === 'generate'}" @click="activeTab = 'generate'">代码生成</button>
+                </div>
+                
+                <!-- 模板管理 -->
+                <div v-if="activeTab === 'templates'" class="tab-content">
+                    <div class="section-header">
+                        <h3>代码模板</h3>
+                        <button @click="showUploadTemplate = true" class="btn-primary">+ 上传模板</button>
+                    </div>
+                    
+                    <div v-for="template in selectedProject.templates" :key="template.id" class="template-item">
+                        <div class="template-header">
+                            <h4>{{ template.name }}</h4>
+                            <span class="badge">{{ template.type }} / {{ template.language }}</span>
+                        </div>
+                        <div class="modules">
+                            <div v-for="module in template.modules" :key="module.id" class="module-item">
+                                <span class="module-path">{{ module.path }}</span>
+                                <select :value="module.module_type" @change="updateModuleType(module.id, $event.target.value)">
+                                    <option value="base">基础模块</option>
+                                    <option value="business">业务模块</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-if="selectedProject.templates.length === 0" class="empty">暂无模板，请上传</div>
+                </div>
+                
+                <!-- 需求文档 -->
+                <div v-if="activeTab === 'requirements'" class="tab-content">
+                    <div class="section-header">
+                        <h3>需求文档</h3>
+                        <button @click="showCreateRequirement = true" class="btn-primary">+ 添加需求</button>
+                    </div>
+                    
+                    <div v-for="req in selectedProject.requirements" :key="req.id" class="requirement-item">
+                        <h4>{{ req.name }}</h4>
+                        <p>{{ req.content }}</p>
+                        <a v-if="req.design_url" :href="req.design_url" target="_blank" class="link">查看设计稿</a>
+                    </div>
+                    <div v-if="selectedProject.requirements.length === 0" class="empty">暂无需求，请添加</div>
+                </div>
+                
+                <!-- 代码生成 -->
+                <div v-if="activeTab === 'generate'" class="tab-content">
+                    <h3>生成代码</h3>
+                    
+                    <div class="form-group">
+                        <label>选择模板：</label>
+                        <select v-model="generateForm.template_id">
+                            <option v-for="t in selectedProject.templates" :value="t.id">{{ t.name }} ({{ t.language }})</option>
+                        </select>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>选择需求：</label>
+                        <select v-model="generateForm.requirement_id">
+                            <option v-for="r in selectedProject.requirements" :value="r.id">{{ r.name }}</option>
+                        </select>
+                    </div>
+                    
+                    <button @click="startGenerate" class="btn-primary" :disabled="!generateForm.template_id || !generateForm.requirement_id">
+                        开始生成
+                    </button>
+                    
+                    <div v-if="generationResult" class="result">
+                        <p>状态: {{ generationResult.status }}</p>
+                        <p>{{ generationResult.message }}</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+        
+        <!-- 新建项目弹窗 -->
+        <div v-if="showCreateProject" class="modal">
+            <div class="modal-content">
+                <h3>新建项目</h3>
+                <div class="form-group">
+                    <label>项目名称：</label>
+                    <input v-model="newProject.name" type="text" placeholder="请输入项目名称">
+                </div>
+                <div class="form-group">
+                    <label>描述：</label>
+                    <textarea v-model="newProject.description" placeholder="请输入项目描述"></textarea>
+                </div>
+                <div class="modal-actions">
+                    <button @click="showCreateProject = false" class="btn-secondary">取消</button>
+                    <button @click="createProject" class="btn-primary">创建</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 上传模板弹窗 -->
+        <div v-if="showUploadTemplate" class="modal">
+            <div class="modal-content">
+                <h3>上传模板</h3>
+                <div class="form-group">
+                    <label>选择文件（ZIP）：</label>
+                    <input type="file" @change="handleTemplateFile" accept=".zip">
+                </div>
+                <div class="form-group">
+                    <label>类型：</label>
+                    <select v-model="newTemplate.type">
+                        <option value="frontend">前端</option>
+                        <option value="backend">后端</option>
+                        <option value="database">数据库</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>语言：</label>
+                    <select v-model="newTemplate.language">
+                        <option value="vue">Vue</option>
+                        <option value="java">Java</option>
+                        <option value="python">Python</option>
+                        <option value="kotlin">Kotlin</option>
+                        <option value="groovy">Groovy</option>
+                    </select>
+                </div>
+                <div class="modal-actions">
+                    <button @click="showUploadTemplate = false" class="btn-secondary">取消</button>
+                    <button @click="uploadTemplate" class="btn-primary" :disabled="!newTemplate.file">上传</button>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 添加需求弹窗 -->
+        <div v-if="showCreateRequirement" class="modal">
+            <div class="modal-content">
+                <h3>添加需求</h3>
+                <div class="form-group">
+                    <label>需求名称：</label>
+                    <input v-model="newRequirement.name" type="text" placeholder="请输入需求名称">
+                </div>
+                <div class="form-group">
+                    <label>需求内容：</label>
+                    <textarea v-model="newRequirement.content" placeholder="请输入需求描述"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>设计稿链接（可选）：</label>
+                    <input v-model="newRequirement.design_url" type="text" placeholder="请输入设计稿URL">
+                </div>
+                <div class="modal-actions">
+                    <button @click="showCreateRequirement = false" class="btn-secondary">取消</button>
+                    <button @click="createRequirement" class="btn-primary">添加</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="js/vue3.global.prod.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
